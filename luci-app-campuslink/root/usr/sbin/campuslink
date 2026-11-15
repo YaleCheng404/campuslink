@@ -1,0 +1,320 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+
+RUNTIME=/var/run/campuslink
+CONFIG=/etc/config/campuslink
+SELF=/usr/sbin/campuslink
+
+get() {
+    uci -q get "campuslink.main.$1"
+}
+
+log() {
+    logger -t campuslink "$1"
+}
+
+is_running() {
+    [ "$(ubus call service list '{"name":"campuslink"}' 2>/dev/null |
+        jsonfilter -e '@.campuslink.instances.main.running')" = true ]
+}
+
+legacy_present() {
+    [ -e /usr/bin/campus-auth.sh ] || [ -e /etc/hotplug.d/iface/95-campus-auth ] ||
+        grep -q '^[[:space:]]*[^#[:space:]].*[[:space:]]/usr/bin/campus-auth[.]sh[[:space:]]' /etc/crontabs/root 2>/dev/null
+}
+
+read_state() {
+    network=unchecked
+    auth=none
+    check_at=0
+    auth_at=0
+    link=unchecked
+    if [ -r "$RUNTIME/state" ]; then
+        read -r network auth check_at auth_at link <"$RUNTIME/state"
+        link=${link:-unchecked}
+    fi
+}
+
+write_state() {
+    printf '%s %s %s %s %s\n' "$network" "$auth" "$check_at" "$auth_at" "$link" >"$RUNTIME/state.new" &&
+        mv -f "$RUNTIME/state.new" "$RUNTIME/state"
+}
+
+report_network() {
+    network=$1
+    check_at=$(date +%s)
+    write_state
+}
+
+report_auth() {
+    auth=$1
+    auth_at=$(date +%s)
+    write_state
+}
+
+valid_url() {
+    case "$1" in
+        *[[:space:][:cntrl:]]*|*\\*|*\#*) return 1 ;;
+        http://*|https://*) ;;
+        *) return 1 ;;
+    esac
+    authority=${1#*://}
+    case "${authority%%[/?]*}" in ''|*@*) return 1 ;; esac
+}
+
+load_config() {
+    uplink=$(get uplink)
+    expected_ssid=$(get expected_ssid)
+    login_url=$(get login_url)
+    probe_url=$(get probe_url)
+    probe_fallback_url=$(get probe_fallback_url)
+    username=$(get username)
+    password=$(get password)
+    case "$uplink" in ''|-*|*[!a-zA-Z0-9_.-]*) return 1 ;; esac
+    [ -n "$username" ] && [ -n "$password" ] && [ -n "$expected_ssid" ] &&
+        [ "$(printf '%s' "$expected_ssid" | wc -c)" -le 32 ] &&
+        valid_url "$login_url" && valid_url "$probe_url" && valid_url "$probe_fallback_url"
+}
+
+interval() {
+    seconds=$(get check_interval)
+    case "$seconds" in ''|*[!0-9]*) seconds=300 ;; esac
+    if ! { [ "$seconds" -ge 60 ] && [ "$seconds" -le 86400 ]; } 2>/dev/null; then
+        seconds=300
+    fi
+    printf '%s\n' "$seconds"
+}
+
+find_uplink() {
+    link=interface_down
+    reply=$(ifstatus "$uplink" 2>/dev/null) || return 1
+    [ "$(printf '%s\n' "$reply" | jsonfilter -e '@.up')" = true ] || return 1
+    dev=$(printf '%s\n' "$reply" | jsonfilter -e '@.l3_device')
+    [ -n "$dev" ] || dev=$(printf '%s\n' "$reply" | jsonfilter -e '@.device')
+    [ -n "$dev" ] || return 1
+
+    link=ssid_mismatch
+    ssid=
+    if command -v iw >/dev/null 2>&1; then
+        ssid=$(iw dev "$dev" link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p')
+    fi
+    if [ -z "$ssid" ]; then
+        ssid=$(iwinfo "$dev" info 2>/dev/null | sed -n 's/.*ESSID: "\(.*\)".*/\1/p')
+    fi
+    [ "$ssid" = "$expected_ssid" ] || return 1
+    link=matched
+}
+
+wifi_curl() {
+    curl -q --globoff --ipv4 --interface "$dev" --noproxy '*' \
+        --proto '=http,https' --connect-timeout 4 --max-time 12 "$@"
+}
+
+test_url() {
+    code=$(wifi_curl -s -o /dev/null -w '%{http_code}' --url "$1" 2>/dev/null) || return 1
+    [ "$code" = 204 ]
+}
+
+check_online() {
+    test_url "$probe_url" || test_url "$probe_fallback_url"
+}
+
+portal_login() {
+    # Feed the values via private files, keeping them out of curl's arguments.
+    secret=$(mktemp -d "$RUNTIME/request.XXXXXX") || return 1
+    trap 'rm -f "$secret/username" "$secret/password"; rmdir "$secret"' EXIT
+    printf '%s' "$username" >"$secret/username" &&
+        printf '%s' "$password" >"$secret/password" || return 1
+    wifi_curl -fs --get --max-filesize 65536 \
+        --data-urlencode 'callback=dr1003' \
+        --data-urlencode "DDDDD@$secret/username" \
+        --data-urlencode "upass@$secret/password" \
+        --data-urlencode '0MKKey=123456' \
+        --data-urlencode 'R1=0' \
+        --data-urlencode 'R2=' \
+        --data-urlencode 'R3=0' \
+        --data-urlencode 'R6=0' \
+        --data-urlencode 'para=00' \
+        --data-urlencode 'v6ip=' \
+        --data-urlencode 'terminal_type=1' \
+        --data-urlencode 'lang=zh-cn' \
+        --data-urlencode 'jsVersion=4.1' \
+        --data-urlencode "v=$(date +%s)$$" \
+        --data-urlencode 'lang=zh' \
+        --url "$login_url" 2>/dev/null
+}
+
+run_check() {
+    mode=$1
+    [ "$(get enabled)" = 1 ] || return 0
+    legacy_present && return 0
+    read_state
+    # A previous process may have been interrupted during a login.
+    [ "$auth" != authenticating ] || report_auth interrupted
+
+    if ! revision=$(sha256sum <"$CONFIG" 2>/dev/null); then
+        report_network invalid_config
+        log '无法读取配置'
+        return 1
+    fi
+    if ! load_config; then
+        link=unchecked
+        report_network invalid_config
+        log '配置无效，请在 LuCI 中检查设置'
+        return 1
+    fi
+    if ! find_uplink; then
+        report_network "$link"
+        return 0
+    fi
+    if [ "$mode" = check ] && check_online; then
+        report_network online
+        return 0
+    fi
+
+    # Recheck the link and configuration after probes and immediately before login.
+    [ "$revision" = "$(sha256sum <"$CONFIG" 2>/dev/null)" ] &&
+        [ "$(get enabled)" = 1 ] || return 0
+    legacy_present && return 0
+    if ! find_uplink; then
+        report_network "$link"
+        return 0
+    fi
+    [ "$mode" != check ] || report_network offline
+    report_auth authenticating
+    log '开始 Portal 认证'
+    response=$(portal_login)
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        report_auth request_failed
+        log "Portal 请求失败，curl=$rc"
+        return 1
+    fi
+
+    response=${response#"${response%%[![:space:]]*}"}
+    response=${response%"${response##*[![:space:]]}"}
+    response=${response%;}
+    result=
+    case "$response" in
+        dr1003\(*\))
+            payload=${response#dr1003(}
+            payload=${payload%)}
+            result=$(printf '%s\n' "$payload" | jsonfilter -e '@.result' 2>/dev/null) || result=
+            ;;
+    esac
+
+    case "$result" in
+        1|ok) log 'Portal 已接受认证' ;;
+        *)
+            report_auth rejected
+            log 'Portal 未确认登录成功'
+            return 1
+            ;;
+    esac
+    sleep 3
+    if find_uplink; then
+        if check_online; then
+            report_network online
+            report_auth succeeded
+            log '校园网已连接'
+            return 0
+        fi
+        report_network offline
+    else
+        report_network "$link"
+    fi
+    report_auth accepted_offline
+    log 'Portal 已接受认证，但网络检测失败'
+    return 1
+}
+
+acquire() {
+    mkdir -p "$RUNTIME" || return 1
+    exec 9>>"$RUNTIME/lock"
+    flock -n -E 75 9
+}
+
+locked_check() {
+    acquire
+    case $? in
+        0) run_check "$1" ;;
+        75) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+request() {
+    if legacy_present; then
+        result=legacy
+    elif [ "$(get enabled)" != 1 ]; then
+        result=disabled
+    elif ! is_running; then
+        result=stopped
+    else
+        acquire
+        case $? in
+            0)
+                (run_check "$1") </dev/null >/dev/null 2>&1 &
+                result=accepted
+                ;;
+            75) result=busy ;;
+            *) result=error ;;
+        esac
+    fi
+    printf '{"result":"%s"}\n' "$result"
+}
+
+show_status() {
+    read_state
+    busy=0
+    if [ -e "$RUNTIME/lock" ] && ! (acquire); then
+        busy=1
+    fi
+    [ "$busy" = 1 ] || [ "$auth" != authenticating ] || auth=interrupted
+    running=0
+    enabled=0
+    legacy=0
+    is_running && running=1
+    [ "$(get enabled)" != 1 ] || enabled=1
+    legacy_present && legacy=1
+    # State comes exclusively from fixed enums and epoch seconds above.
+    printf '{"running":%s,"enabled":%s,"busy":%s,"legacy":%s,"link":"%s","network":"%s","auth":"%s","check_at":%s,"auth_at":%s}\n' \
+        "$running" "$enabled" "$busy" "$legacy" "$link" "$network" "$auth" "$check_at" "$auth_at"
+}
+
+show_logs() {
+    # shellcheck source=/dev/null
+    . /usr/share/libubox/jshn.sh
+    json_init
+    json_add_string text "$(logread -e '^[[:space:]]*campuslink[:[]' 2>/dev/null | tail -n 100)"
+    json_dump
+}
+
+daemon() {
+    child=
+    trap '[ -z "$child" ] || kill "$child" 2>/dev/null; exit 0' TERM INT
+    while [ "$(get enabled)" = 1 ]; do
+        "$SELF" run &
+        child=$!
+        wait "$child" || :
+        sleep "$(interval)" &
+        child=$!
+        wait "$child" || :
+    done
+}
+
+umask 077
+case "$#:${1-}:${2-}" in
+    1:status:) show_status ;;
+    1:logs:) show_logs ;;
+    1:legacy-present:) legacy_present ;;
+    1:daemon:) daemon ;;
+    1:run:) locked_check check ;;
+    2:event:*)
+        if [ "$(get enabled)" = 1 ] && [ "$(get uplink)" = "$2" ] && is_running; then
+            locked_check check
+        fi
+        ;;
+    2:request:check|2:request:force) request "$2" ;;
+    *) exit 2 ;;
+esac

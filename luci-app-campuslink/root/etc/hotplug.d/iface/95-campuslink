@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+
+if [ "${ACTION-}" = ifup ] && [ -n "${INTERFACE-}" ] &&
+   [ "$(uci -q get campuslink.main.enabled)" = 1 ] &&
+   [ "$(uci -q get campuslink.main.uplink)" = "$INTERFACE" ]; then
+    (
+        sleep 8
+        [ -x /usr/sbin/campuslink ] && /usr/sbin/campuslink event "$INTERFACE"
+    ) </dev/null >/dev/null 2>&1 &
+fi

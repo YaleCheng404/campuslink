@@ -27,7 +27,9 @@ if command == "ifstatus":
 elif command == "jsonfilter":
     assert len(args) == 2 and args[0] == "-e" and args[1].startswith("@.")
     try:
-        value = json.load(sys.stdin)[args[1][2:]]
+        value = json.load(sys.stdin)
+        for part in args[1][2:].split("."):
+            value = value[part]
     except (ValueError, KeyError, TypeError):
         sys.exit(1)
     print(value if isinstance(value, str) else json.dumps(value))
@@ -37,6 +39,11 @@ elif command in ("iw", "iwinfo"):
     if ssid:
         print(f"\tSSID: {ssid}" if command == "iw" else f'ESSID: "{ssid}"')
 elif command == "curl":
+    if settings.get("pause_during_probe") and "--get" not in args:
+        config = root / "router/etc/config/campuslink"
+        values = json.loads(config.read_text())
+        values["enabled"] = "0"
+        config.write_text(json.dumps(values))
     url = args[args.index("--url") + 1]
     assert args[0] == "-q" and "--ipv4" in args
     assert args[args.index("--interface") + 1] == settings.get("dev", "wlan-test")
@@ -45,7 +52,19 @@ elif command == "curl":
     assert args[args.index("--max-time") + 1] == "12"
     if "--get" in args:
         assert url == "http://172.21.0.62/drcom/login"
-        record("login", [args[i + 1] for i, arg in enumerate(args) if arg == "--data-urlencode"])
+        fields = []
+        for i, arg in enumerate(args):
+            if arg != "--data-urlencode":
+                continue
+            field = args[i + 1]
+            if field.startswith(("DDDDD@", "upass@")):
+                key, filename = field.split("@", 1)
+                secret = Path(filename)
+                assert secret.stat().st_mode & 0o777 == 0o600
+                assert secret.parent.stat().st_mode & 0o777 == 0o700
+                field = f"{key}={secret.read_text()}"
+            fields.append(field)
+        record("login", fields)
         if settings.get("hold_login"):
             deadline = time.monotonic() + 8
             while not (root / "release-login").exists():
@@ -65,10 +84,20 @@ elif command == "curl":
         print("204" if url in online else "302", end="")
 elif command == "logger":
     record(command, args[-1])
-elif command == "cron":
-    record(command, args)
-elif command == "id":
-    assert args == ["-u"]
-    print(0)
+elif command == "uci":
+    assert args[:2] == ["-q", "get"]
+    config = root / "router/etc/config/campuslink"
+    key = args[2].removeprefix("campuslink.main.")
+    if not config.is_file():
+        sys.exit(1)
+    values = json.loads(config.read_text())
+    if key not in values:
+        sys.exit(1)
+    print(values[key])
+elif command == "ubus":
+    assert args[:3] == ["call", "service", "list"]
+    print(json.dumps({"campuslink": {"instances": {"main": {
+        "running": settings.get("running", True)
+    }}}}))
 else:
     sys.exit(f"Unexpected fixture command: {command}")

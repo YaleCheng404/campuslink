@@ -1,6 +1,11 @@
-name: Shell checks
+name: OpenWrt packages
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,20 +15,122 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install validation tools
         run: |
           sudo apt-get update
           sudo apt-get install -y busybox shellcheck
-      - name: Check POSIX shell and BusyBox ash syntax
+      - run: bash scripts/check.sh
+
+  build:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '24.10.8'
+            package: ipk
+          - version: '25.12.6'
+            package: apk
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build tools
         run: |
-          shellcheck -a -x campus-auth.sh 95-campus-auth install.sh uninstall.sh
-          for file in campus-auth.sh 95-campus-auth install.sh uninstall.sh scripts/deploy-lib.sh campus-auth.conf.example; do
-            busybox ash -n "$file" || exit 1
-          done
-      - name: Simulate authentication and deployment
+          sudo apt-get update
+          sudo apt-get install -y build-essential file gawk gettext libncurses-dev libssl-dev python3 rsync unzip zstd wget
+      - name: Build native packages from the pinned SDK
         env:
-          TEST_SHELL: busybox ash
-        run: python3 -m unittest discover -s tests -v
+          BUILD_UPGRADE_FIXTURE: '1'
+          OPENWRT_VERSION: ${{ matrix.version }}
+        run: bash scripts/build-openwrt.sh "$OPENWRT_VERSION" "$RUNNER_TEMP/openwrt" dist
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: openwrt-${{ matrix.package }}
+          path: dist/
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '21.02.7'
+            package: ipk
+          - version: '24.10.8'
+            package: ipk
+          - version: '25.12.6'
+            package: apk
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: openwrt-${{ matrix.package }}
+          path: dist
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+      - name: Test installation, configuration, upgrade and removal
+        env:
+          OPENWRT_VERSION: ${{ matrix.version }}
+          PACKAGE_TYPE: ${{ matrix.package }}
+        run: |
+          shopt -s failglob
+          bash scripts/smoke-openwrt.sh "$OPENWRT_VERSION" "$RUNNER_TEMP/openwrt" \
+            dist/*."$PACKAGE_TYPE" dist/upgrade/*."$PACKAGE_TYPE" logs
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: openwrt-smoke-${{ matrix.version }}
+          path: logs
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: openwrt-?pk
+          path: dist
+      - name: Publish both package formats in one release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^PKG_VERSION:=//p' luci-app-campuslink/Makefile)
+          release=$(sed -n 's/^PKG_RELEASE:=//p' luci-app-campuslink/Makefile)
+          test "$GITHUB_REF_NAME" = "v$version"
+          ipk="luci-app-campuslink_${version}-r${release}_all.ipk"
+          apk="luci-app-campuslink-${version}-r${release}.apk"
+          assets=$(mktemp -d)
+          install -m 0644 "dist/openwrt-ipk/$ipk" "dist/openwrt-apk/$apk" "$assets/"
+          install -m 0644 docs/INSTALL.md "$assets/INSTALL.md"
+          (cd "$assets" && sha256sum "$ipk" "$apk" > SHA256SUMS)
+          # Upload all assets to a draft first. Only publish after it is complete.
+          if state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
+            test "$state" = true
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+              --title "CampusLink $GITHUB_REF_NAME" --notes-file docs/INSTALL.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" --clobber "$assets/$ipk" "$assets/$apk" \
+            "$assets/SHA256SUMS" "$assets/INSTALL.md"
+          gh release edit "$GITHUB_REF_NAME" --draft=false

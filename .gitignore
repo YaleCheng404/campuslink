@@ -4,3 +4,4 @@ campus-auth.disabled
 .env.*
 *.log
 __pycache__/
+dist/

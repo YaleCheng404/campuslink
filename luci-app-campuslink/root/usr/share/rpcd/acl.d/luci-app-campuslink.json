@@ -1,0 +1,13 @@
+{
+    "luci-app-campuslink": {
+        "description": "Configure CampusLink and manage campus authentication",
+        "read": {
+            "uci": ["campuslink"],
+            "ubus": { "campuslink": ["status", "logs"] }
+        },
+        "write": {
+            "uci": ["campuslink"],
+            "ubus": { "campuslink": ["check", "authenticate"] }
+        }
+    }
+}
