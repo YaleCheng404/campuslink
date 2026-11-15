@@ -1,0 +1,29 @@
+name: Shell checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y busybox shellcheck
+      - name: Check POSIX shell and BusyBox ash syntax
+        run: |
+          shellcheck -a -x campus-auth.sh 95-campus-auth install.sh uninstall.sh
+          for file in campus-auth.sh 95-campus-auth install.sh uninstall.sh scripts/deploy-lib.sh campus-auth.conf.example; do
+            busybox ash -n "$file" || exit 1
+          done
+      - name: Simulate authentication and deployment
+        env:
+          TEST_SHELL: busybox ash
+        run: python3 -m unittest discover -s tests -v
