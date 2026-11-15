@@ -15,10 +15,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[1]
 MAIN_PROBE = "http://connect.rom.miui.com/generate_204"
 FALLBACK_PROBE = "http://www.gstatic.com/generate_204"
-DEVICE_PATHS = (
-    "/etc/config/campuslink", "/usr/sbin/campuslink", "/var/run/campuslink",
-    "/usr/bin/campus-auth.sh", "/etc/hotplug.d/iface/95-campus-auth", "/etc/crontabs/root",
-)
+DEVICE_PATHS = ("/etc/config/campuslink", "/usr/sbin/campuslink", "/var/run/campuslink")
 PACKAGE = REPO / "luci-app-campuslink/root"
 
 
@@ -107,16 +104,6 @@ class CampusLinkTest(unittest.TestCase):
         self.assertEqual(self.events("login"), [])
         output = self.run_script("request", "force")
         self.assertEqual(json.loads(output)["result"], "disabled")
-
-    def test_blocks_authentication_while_legacy_installation_exists(self):
-        self.configure()
-        legacy = self.device / "usr/bin/campus-auth.sh"
-        legacy.parent.mkdir(parents=True)
-        legacy.touch()
-        self.run_script("run")
-        self.assertEqual(json.loads(self.run_script("request", "force"))["result"], "legacy")
-        self.assertEqual(json.loads(self.run_script("status"))["legacy"], 1)
-        self.assertEqual(self.events("login"), [])
 
     def test_invalid_configuration(self):
         for values in (

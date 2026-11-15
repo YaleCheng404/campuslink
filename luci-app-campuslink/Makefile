@@ -54,9 +54,6 @@ define Package/luci-app-campuslink/postinst
 #!/bin/sh
 [ -z "$${IPKG_INSTROOT}" ] || exit 0
 chmod 600 /etc/config/campuslink || exit 1
-if /usr/sbin/campuslink legacy-present; then
-    echo 'CampusLink: remove the legacy campus-auth scripts to enable the service.' >&2
-fi
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 /etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart
 endef

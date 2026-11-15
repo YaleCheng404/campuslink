@@ -33,7 +33,6 @@ var authLabels = {
 var actionLabels = {
     accepted: '已受理，结果将在本页更新。',
     busy: '正在执行检测或认证，请稍后再试。',
-    legacy: '请先卸载旧版 CampusLink 脚本，再启用服务。',
     disabled: '请先启用服务并保存应用。',
     stopped: '服务当前未运行。',
     error: '无法启动检测，请查看系统日志。'
@@ -135,8 +134,6 @@ return view.extend({
 
         function updateStatus(status) {
             var label = status ? (status.running ? '运行中' : (status.enabled ? '已启用，服务未运行' : '已停用')) : '无法读取服务状态';
-            if (status && status.legacy)
-                label = actionLabels.legacy;
             if (status && status.busy)
                 label += '（检测或认证中）';
             service.textContent = label;
@@ -145,7 +142,7 @@ return view.extend({
             connection.textContent = status ? withTime(networkLabels[status.network] || '未检测', status.check_at) : '—';
             lastAuth.textContent = status ? withTime(authLabels[status.auth] || '尚未认证', status.auth_at) : '—';
             checkButton.disabled = forceButton.disabled = m.readonly || submitting ||
-                !status || !status.enabled || !status.running || !!status.busy || !!status.legacy;
+                !status || !status.enabled || !status.running || !!status.busy;
         }
 
         function updateLogs(result) {

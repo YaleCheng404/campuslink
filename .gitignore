@@ -1,5 +1,3 @@
-campus-auth.conf
-campus-auth.disabled
 .env
 .env.*
 *.log

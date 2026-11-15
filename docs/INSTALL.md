@@ -7,8 +7,6 @@
 | opkg | `luci-app-campuslink_<版本>_all.ipk` | 21.02.7、24.10.8 |
 | apk | `luci-app-campuslink-<版本>.apk` | 25.12.6 |
 
-若仍在使用[旧脚本](https://github.com/YaleCheng404/campuslink/tree/a352e78)，先在旧版项目目录运行 `sh uninstall.sh`，再在 LuCI 重新填写配置。检测到旧任务时，插件会暂停认证以避免重复请求。
-
 ## 安装
 
 在 LuCI 的 **系统 → 软件包** 上传安装包，或把安装包复制到路由器的 `/tmp` 后按包管理器执行相应命令。将文件名替换为实际下载的版本。

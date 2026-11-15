@@ -18,11 +18,6 @@ is_running() {
         jsonfilter -e '@.campuslink.instances.main.running')" = true ]
 }
 
-legacy_present() {
-    [ -e /usr/bin/campus-auth.sh ] || [ -e /etc/hotplug.d/iface/95-campus-auth ] ||
-        grep -q '^[[:space:]]*[^#[:space:]].*[[:space:]]/usr/bin/campus-auth[.]sh[[:space:]]' /etc/crontabs/root 2>/dev/null
-}
-
 read_state() {
     network=unchecked
     auth=none
@@ -147,7 +142,6 @@ portal_login() {
 run_check() {
     mode=$1
     [ "$(get enabled)" = 1 ] || return 0
-    legacy_present && return 0
     read_state
     # A previous process may have been interrupted during a login.
     [ "$auth" != authenticating ] || report_auth interrupted
@@ -175,7 +169,6 @@ run_check() {
     # Recheck the link and configuration after probes and immediately before login.
     [ "$revision" = "$(sha256sum <"$CONFIG" 2>/dev/null)" ] &&
         [ "$(get enabled)" = 1 ] || return 0
-    legacy_present && return 0
     if ! find_uplink; then
         report_network "$link"
         return 0
@@ -244,9 +237,7 @@ locked_check() {
 }
 
 request() {
-    if legacy_present; then
-        result=legacy
-    elif [ "$(get enabled)" != 1 ]; then
+    if [ "$(get enabled)" != 1 ]; then
         result=disabled
     elif ! is_running; then
         result=stopped
@@ -273,13 +264,11 @@ show_status() {
     [ "$busy" = 1 ] || [ "$auth" != authenticating ] || auth=interrupted
     running=0
     enabled=0
-    legacy=0
     is_running && running=1
     [ "$(get enabled)" != 1 ] || enabled=1
-    legacy_present && legacy=1
     # State comes exclusively from fixed enums and epoch seconds above.
-    printf '{"running":%s,"enabled":%s,"busy":%s,"legacy":%s,"link":"%s","network":"%s","auth":"%s","check_at":%s,"auth_at":%s}\n' \
-        "$running" "$enabled" "$busy" "$legacy" "$link" "$network" "$auth" "$check_at" "$auth_at"
+    printf '{"running":%s,"enabled":%s,"busy":%s,"link":"%s","network":"%s","auth":"%s","check_at":%s,"auth_at":%s}\n' \
+        "$running" "$enabled" "$busy" "$link" "$network" "$auth" "$check_at" "$auth_at"
 }
 
 show_logs() {
@@ -307,7 +296,6 @@ umask 077
 case "$#:${1-}:${2-}" in
     1:status:) show_status ;;
     1:logs:) show_logs ;;
-    1:legacy-present:) legacy_present ;;
     1:daemon:) daemon ;;
     1:run:) locked_check check ;;
     2:event:*)

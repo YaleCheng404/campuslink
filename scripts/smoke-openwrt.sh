@@ -112,15 +112,10 @@ paused() {
     [ "$(rpc_value status enabled)" = 0 ] && [ "$(rpc_value status running)" = 0 ]
 }
 
-echo 'Checking installation, disabled defaults and legacy guard'
-touch /usr/bin/campus-auth.sh
+echo 'Checking installation and disabled defaults'
 install_package "/tmp/campuslink.$pkg"
 wait_for has_rpc
 test "$(ls -l /etc/config/campuslink | cut -c1-10)" = '-rw-------'
-test "$(rpc_value status legacy)" = 1
-test "$(rpc_value status running)" = 0
-test "$(rpc_value check result)" = legacy
-rm -f /usr/bin/campus-auth.sh
 test "$(rpc_value status enabled)" = 0
 test "$(rpc_value status running)" = 0
 test "$(rpc_value check result)" = disabled
