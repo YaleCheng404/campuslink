@@ -26,6 +26,7 @@ cd -- "$work"
 ./scripts/feeds update packages luci
 ./scripts/feeds install luci-base
 cp -R "$repo/luci-app-campuslink" package/
+cp "$repo/LICENSE" package/luci-app-campuslink/
 printf '%s\n' 'CONFIG_PACKAGE_luci-app-campuslink=m' > .config
 make defconfig
 

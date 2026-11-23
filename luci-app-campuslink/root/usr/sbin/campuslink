@@ -143,7 +143,6 @@ run_check() {
     mode=$1
     [ "$(get enabled)" = 1 ] || return 0
     read_state
-    # A previous process may have been interrupted during a login.
     [ "$auth" != authenticating ] || report_auth interrupted
 
     if ! revision=$(sha256sum <"$CONFIG" 2>/dev/null); then
@@ -166,7 +165,7 @@ run_check() {
         return 0
     fi
 
-    # Recheck the link and configuration after probes and immediately before login.
+    # Settings or the associated network can change during the probes.
     [ "$revision" = "$(sha256sum <"$CONFIG" 2>/dev/null)" ] &&
         [ "$(get enabled)" = 1 ] || return 0
     if ! find_uplink; then
@@ -205,13 +204,13 @@ run_check() {
             ;;
     esac
     sleep 3
-    if find_uplink; then
-        if check_online; then
-            report_network online
-            report_auth succeeded
-            log '校园网已连接'
-            return 0
-        fi
+    if find_uplink && check_online; then
+        report_network online
+        report_auth succeeded
+        log '校园网已连接'
+        return 0
+    fi
+    if [ "$link" = matched ]; then
         report_network offline
     else
         report_network "$link"
@@ -266,7 +265,6 @@ show_status() {
     enabled=0
     is_running && running=1
     [ "$(get enabled)" != 1 ] || enabled=1
-    # State comes exclusively from fixed enums and epoch seconds above.
     printf '{"running":%s,"enabled":%s,"busy":%s,"link":"%s","network":"%s","auth":"%s","check_at":%s,"auth_at":%s}\n' \
         "$running" "$enabled" "$busy" "$link" "$network" "$auth" "$check_at" "$auth_at"
 }

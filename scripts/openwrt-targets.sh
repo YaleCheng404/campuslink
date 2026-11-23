@@ -23,13 +23,16 @@ openwrt_target() {
     esac
 }
 
-download_checked() {
-    local file=$1 digest=$2 directory=$3
-    if [ ! -f "$directory/$file" ]; then
-        curl -fsSL --retry 3 --output "$directory/$file.part" "$base/$file"
-        printf '%s  %s\n' "$digest" "$directory/$file.part" | sha256sum --check
-        mv "$directory/$file.part" "$directory/$file"
-    else
-        printf '%s  %s\n' "$digest" "$directory/$file" | sha256sum --check
+download_checked() (
+    file=$1 digest=$2 target=$3/$1
+    archive=$target
+    if [[ ! -f $target ]]; then
+        archive=$(mktemp "$target.XXXXXX") || exit 1
+        trap 'rm -f -- "$archive"' EXIT
+        curl -fsSL --retry 3 --output "$archive" "$base/$file" || exit 1
     fi
-}
+    printf '%s  %s\n' "$digest" "$archive" | sha256sum --check || exit 1
+    if [[ $archive != "$target" ]]; then
+        mv -f -- "$archive" "$target"
+    fi
+)

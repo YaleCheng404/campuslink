@@ -31,7 +31,7 @@ var authLabels = {
 };
 
 var actionLabels = {
-    accepted: '已受理，结果将在本页更新。',
+    accepted: '已提交。',
     busy: '正在执行检测或认证，请稍后再试。',
     disabled: '请先启用服务并保存应用。',
     stopped: '服务当前未运行。',
@@ -58,16 +58,8 @@ function validateUrl(sectionId, value) {
 }
 
 return view.extend({
-    load: function() {
-        return Promise.all([
-            readStatus().catch(function() { return null; }),
-            readLogs().catch(function() { return null; })
-        ]);
-    },
-
-    render: function(data) {
-        var m = new form.Map('campuslink', 'CampusLink 校园网认证',
-            '先将路由器的无线中继接入校园网，再填写账号和密码。');
+    render: function() {
+        var m = new form.Map('campuslink', 'CampusLink 校园网认证');
         var s = m.section(form.NamedSection, 'main', 'campuslink');
         s.tab('basic', '基本设置');
         s.tab('advanced', '高级设置');
@@ -133,7 +125,9 @@ return view.extend({
         var submitting = false;
 
         function updateStatus(status) {
-            var label = status ? (status.running ? '运行中' : (status.enabled ? '已启用，服务未运行' : '已停用')) : '无法读取服务状态';
+            var label = '无法读取服务状态';
+            if (status)
+                label = status.running ? '运行中' : status.enabled ? '已启用，服务未运行' : '已停用';
             if (status && status.busy)
                 label += '（检测或认证中）';
             service.textContent = label;
@@ -150,11 +144,11 @@ return view.extend({
         }
 
         function refreshStatus() {
-            return readStatus().then(updateStatus, function() { updateStatus(null); });
+            return readStatus().catch(() => null).then(updateStatus);
         }
 
         function refreshLogs() {
-            return readLogs().then(updateLogs, function() { updateLogs(null); });
+            return readLogs().catch(() => null).then(updateLogs);
         }
 
         function submit(action) {
@@ -170,7 +164,7 @@ return view.extend({
             });
         }
 
-        checkButton.addEventListener('click', function() { return submit(runCheck); });
+        checkButton.addEventListener('click', () => submit(runCheck));
         forceButton.addEventListener('click', function() {
             ui.showModal('强制认证', [
                 E('p', {}, '即使当前已联网，也会向已保存的 Portal 地址提交一次认证。'),
@@ -186,9 +180,7 @@ return view.extend({
         });
         refreshButton.addEventListener('click', refreshLogs);
 
-        return m.render().then(function(formNode) {
-            updateStatus(data[0]);
-            updateLogs(data[1]);
+        return Promise.all([m.render(), refreshStatus(), refreshLogs()]).then(function([formNode]) {
             poll.add(refreshStatus, 5);
             return E('div', {}, [
                 formNode,

@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
@@ -26,7 +26,7 @@ jobs:
 
   build:
     needs: check
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -43,7 +43,7 @@ jobs:
       - name: Install Linux build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential file gawk gettext libncurses-dev libssl-dev python3 rsync unzip zstd wget
+          sudo apt-get install -y build-essential curl file gawk gettext git libncurses-dev libssl-dev python3 rsync unzip wget zstd
       - name: Build native packages from the pinned SDK
         env:
           BUILD_UPGRADE_FIXTURE: '1'
@@ -57,7 +57,7 @@ jobs:
 
   smoke:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -98,7 +98,7 @@ jobs:
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build, smoke]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -124,7 +124,6 @@ jobs:
           install -m 0644 "dist/openwrt-ipk/$ipk" "dist/openwrt-apk/$apk" "$assets/"
           install -m 0644 docs/INSTALL.md "$assets/INSTALL.md"
           (cd "$assets" && sha256sum "$ipk" "$apk" > SHA256SUMS)
-          # Upload all assets to a draft first. Only publish after it is complete.
           if state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             test "$state" = true
           else

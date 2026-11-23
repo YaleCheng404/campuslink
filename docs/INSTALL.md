@@ -9,16 +9,16 @@
 
 ## 安装
 
-在 LuCI 的 **系统 → 软件包** 上传安装包，或把安装包复制到路由器的 `/tmp` 后按包管理器执行相应命令。将文件名替换为实际下载的版本。
+在 LuCI 的 **系统 → 软件包** 上传安装包，或将安装包复制到路由器的 `/tmp`，把命令中的文件名替换为实际下载的文件名。
 
 ```sh
 opkg update
-opkg install /tmp/luci-app-campuslink_1.0.0-r2_all.ipk
+opkg install '/tmp/luci-app-campuslink_<版本>_all.ipk'
 ```
 
 ```sh
 apk update
-apk add --allow-untrusted /tmp/luci-app-campuslink-1.0.0-r2.apk
+apk add --allow-untrusted '/tmp/luci-app-campuslink-<版本>.apk'
 ```
 
 `--allow-untrusted` 用于安装校验过的外部 APK。若校园网尚未连通，先给路由器接一个可联网的出口，再从固件配套的软件源安装依赖。GL.iNet 固件可从厂商管理页进入 LuCI 高级设置。

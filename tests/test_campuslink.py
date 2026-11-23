@@ -24,7 +24,6 @@ class CampusLinkTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="campuslink-")
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.source = self.root / "source"
         self.device = self.root / "router"
         self.commands = self.root / "commands"
         self.commands.mkdir()
@@ -49,16 +48,13 @@ class CampusLinkTest(unittest.TestCase):
         for name in ("usr/sbin/campuslink", "etc/hotplug.d/iface/95-campuslink",
                      "usr/libexec/rpcd/campuslink"):
             content = (PACKAGE / name).read_text(encoding="utf-8")
-            staged = self.source / name
+            staged = self.device / name
             staged.parent.mkdir(parents=True, exist_ok=True)
             staged.write_text(
                 paths.sub(lambda match: f"{self.device}{match[0]}", content), encoding="utf-8"
             )
             staged.chmod(0o755)
-        self.auth = self.source / "usr/sbin/campuslink"
-        auth_path = self.device / "usr/sbin/campuslink"
-        auth_path.parent.mkdir(parents=True)
-        auth_path.symlink_to(self.auth)
+        self.auth = self.device / "usr/sbin/campuslink"
         self.settings()
 
     def settings(self, **values):
@@ -127,12 +123,18 @@ class CampusLinkTest(unittest.TestCase):
 
     def test_inactive_interface_and_wrong_or_unknown_ssid(self):
         self.configure()
-        for settings in ({"status": {"up": False}}, {"iw": "home-wifi"}, {"iw": "", "iwinfo": ""}):
+        for settings, network in (
+            ({"status": {"up": False}}, "interface_down"),
+            ({"iw": "home-wifi"}, "ssid_mismatch"),
+            ({"iw": "", "iwinfo": ""}, "ssid_mismatch"),
+        ):
             with self.subTest(settings=settings):
                 self.settings(**settings)
-                self.run_script("request", "force")
-        self.assertEqual(self.events("login"), [])
-        self.assertEqual(self.events("probe"), [])
+                self.assertEqual(json.loads(self.run_script("request", "force"))["result"], "accepted")
+                self.wait_for_status("none")
+                self.assertEqual(json.loads(self.run_script("status"))["network"], network)
+                self.assertEqual(self.events("login"), [])
+                self.assertEqual(self.events("probe"), [])
 
     def test_fallback_device_ssid_and_online_probe(self):
         self.configure()
@@ -203,6 +205,7 @@ class CampusLinkTest(unittest.TestCase):
 
     def test_lock_released_when_holder_is_killed(self):
         self.configure()
+        (self.runtime / "state").write_text("offline authenticating 1 1 matched\n", encoding="utf-8")
         with subprocess.Popen(
             ["flock", "--no-fork", str(self.lock), "sh", "-c", "echo ready; exec /bin/sleep 30"],
             stdout=subprocess.PIPE, text=True,
@@ -215,6 +218,7 @@ class CampusLinkTest(unittest.TestCase):
                 holder.kill()
                 holder.wait(timeout=5)
         self.assertTrue(self.lock.is_file())
+        self.assertEqual(json.loads(self.run_script("status"))["auth"], "interrupted")
         self.run_script("request", "force")
         self.wait_for("login")
         self.wait_for_status("succeeded")
@@ -230,7 +234,7 @@ class CampusLinkTest(unittest.TestCase):
             time.sleep(0.06)
 
     def test_rpc_contract(self):
-        rpc = self.source / "usr/libexec/rpcd/campuslink"
+        rpc = self.device / "usr/libexec/rpcd/campuslink"
         self.assertEqual(set(json.loads(self.run_script("list", path=rpc))),
                          {"status", "check", "authenticate", "logs"})
         self.run_script("call", "other", rc=1, path=rpc)
@@ -241,7 +245,7 @@ class CampusLinkTest(unittest.TestCase):
 
     def test_hotplug_uses_configured_uplink_and_returns_to_dispatcher(self):
         self.configure(uplink="custom-uplink")
-        hook = self.source / "etc/hotplug.d/iface/95-campuslink"
+        hook = self.device / "etc/hotplug.d/iface/95-campuslink"
         self.settings(uplink="custom-uplink", online=[MAIN_PROBE])
         for action, interface in (("ifup", "wwan"), ("ifdown", "custom-uplink"),
                                   ("ifup", "custom-uplink")):

@@ -56,7 +56,6 @@ ssh_guest "sh -s -- $extension" <<'GUEST' | tee "$log/smoke.log"
 set -eu
 pkg=$1
 
-# Use the isolated VM's SLIRP gateway to download release dependencies.
 ip route replace default via 192.168.1.2
 uci add_list 'dhcp.@dnsmasq[0].server=192.168.1.3'
 uci commit dhcp
@@ -112,7 +111,6 @@ paused() {
     [ "$(rpc_value status enabled)" = 0 ] && [ "$(rpc_value status running)" = 0 ]
 }
 
-echo 'Checking installation and disabled defaults'
 install_package "/tmp/campuslink.$pkg"
 wait_for has_rpc
 test "$(ls -l /etc/config/campuslink | cut -c1-10)" = '-rw-------'
@@ -123,9 +121,6 @@ test -f /usr/share/luci/menu.d/luci-app-campuslink.json
 test -f /usr/share/rpcd/acl.d/luci-app-campuslink.json
 curl -fsS http://127.0.0.1/luci-static/resources/view/campuslink.js >/dev/null
 
-echo 'Checking authenticated LuCI view and UCI apply'
-# The temporary VM has no external management listener. Set a fixture password
-# to exercise LuCI's authenticated dispatcher, not only the static JS asset.
 printf '%s\n' campuslink-smoke-fixture campuslink-smoke-fixture | passwd root
 curl -fsSL -c /tmp/campuslink-smoke-cookie -b /tmp/campuslink-smoke-cookie \
     --data-urlencode luci_username=root --data-urlencode luci_password=campuslink-smoke-fixture \
@@ -135,7 +130,6 @@ if ! grep -Fq "ui.instantiateView('campuslink')" /tmp/campuslink-smoke-page; the
     grep -E '<title>|instantiateView|name="luci_password"' /tmp/campuslink-smoke-page || :
     exit 1
 fi
-echo 'Authenticated LuCI dispatcher rendered the CampusLink view'
 
 sid=$(ubus call session login '{"username":"root","password":"campuslink-smoke-fixture"}' |
     jsonfilter -e '@.ubus_rpc_session')
@@ -150,7 +144,6 @@ if ! wait_for checked_link; then
     logread -e campuslink
     exit 1
 fi
-echo 'UCI apply started procd and checked the configured link'
 test "$(rpc_value status running)" = 1
 saved=$(uci get campuslink.main.password)
 test "$saved" = "fixture'pass &+\$ 中文"
@@ -170,7 +163,6 @@ if printf '%s\n' "$logs" | grep -q 'unrelated smoke marker'; then
     exit 1
 fi
 
-echo 'Checking upgrade and removal'
 before=$(installed_version)
 test -n "$before"
 install_package "/tmp/campuslink-upgrade.$pkg"
@@ -185,7 +177,6 @@ test "$(uci get campuslink.main.password)" = "$saved" || { echo 'Saved password 
 test "$(ls -l /etc/config/campuslink | cut -c1-10)" = '-rw-------' ||
     { echo 'The configuration file mode changed'; exit 1; }
 test "$(uci get campuslink.main.enabled)" = 1 || { echo 'Enabled setting changed'; exit 1; }
-echo 'Upgrade preserved settings and configuration permissions'
 uci set campuslink.main.enabled=0
 uci commit campuslink
 /etc/init.d/campuslink reload

@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-campuslink
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
 
@@ -37,17 +37,13 @@ define Build/Compile
 endef
 
 define Package/luci-app-campuslink/install
-	$(INSTALL_DIR) $(1)/etc/config $(1)/etc/init.d $(1)/etc/hotplug.d/iface
-	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/libexec/rpcd $(1)/usr/share/rpcd/acl.d $(1)/usr/share/luci/menu.d
-	$(INSTALL_DIR) $(1)/www/luci-static/resources/view
-	$(INSTALL_CONF) ./root/etc/config/campuslink $(1)/etc/config/campuslink
-	$(INSTALL_BIN) ./root/etc/init.d/campuslink $(1)/etc/init.d/campuslink
-	$(INSTALL_DATA) ./root/etc/hotplug.d/iface/95-campuslink $(1)/etc/hotplug.d/iface/95-campuslink
-	$(INSTALL_BIN) ./root/usr/sbin/campuslink $(1)/usr/sbin/campuslink
-	$(INSTALL_BIN) ./root/usr/libexec/rpcd/campuslink $(1)/usr/libexec/rpcd/campuslink
-	$(INSTALL_DATA) ./root/usr/share/rpcd/acl.d/luci-app-campuslink.json $(1)/usr/share/rpcd/acl.d/
-	$(INSTALL_DATA) ./root/usr/share/luci/menu.d/luci-app-campuslink.json $(1)/usr/share/luci/menu.d/
-	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/campuslink.js $(1)/www/luci-static/resources/view/
+	$(INSTALL_DIR) $(1)/www
+	$(CP) ./root/* $(1)/
+	$(CP) ./htdocs/* $(1)/www/
+	find $(1) -type d -exec chmod 0755 {} +
+	find $(1) -type f -exec chmod 0644 {} +
+	chmod 0600 $(1)/etc/config/campuslink
+	chmod 0755 $(1)/etc/init.d/campuslink $(1)/usr/sbin/campuslink $(1)/usr/libexec/rpcd/campuslink
 endef
 
 define Package/luci-app-campuslink/postinst
