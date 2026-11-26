@@ -188,6 +188,8 @@ class CampusLinkTest(unittest.TestCase):
         self.configure()
         self.settings(online_after=[], response='dr1003({"result":"1"});')
         self.run_script("run", rc=1)
+        status = json.loads(self.run_script("status"))
+        self.assertEqual((status["network"], status["auth"]), ("offline", "accepted_offline"))
         self.assertEqual(self.events("probe"), [MAIN_PROBE, FALLBACK_PROBE] * 2)
         self.assertIn("网络检测失败", "\n".join(self.events("logger")))
 

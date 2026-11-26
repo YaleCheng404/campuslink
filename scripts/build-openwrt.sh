@@ -25,13 +25,12 @@ cd -- "$work"
 
 ./scripts/feeds update packages luci
 ./scripts/feeds install luci-base
-cp -R "$repo/luci-app-campuslink" package/
-cp "$repo/LICENSE" package/luci-app-campuslink/
-printf '%s\n' 'CONFIG_PACKAGE_luci-app-campuslink=m' > .config
+name=luci-app-campuslink
+cp -R "$repo/$name" package/
+cp "$repo/LICENSE" "package/$name/"
+printf 'CONFIG_PACKAGE_%s=m\n' "$name" > .config
 make defconfig
 
-name=luci-app-campuslink
-# The router installs the runtime dependencies from its own feeds.
 make -C "package/$name" TOPDIR="$work" V=s compile
 version=$(sed -n 's/^PKG_VERSION:=//p' "package/$name/Makefile")
 release=$(sed -n 's/^PKG_RELEASE:=//p' "package/$name/Makefile")
@@ -44,9 +43,8 @@ packages=bin/packages/x86_64/base
 install -m 0644 "$packages/$artifact" "$out/"
 if [[ ${BUILD_UPGRADE_FIXTURE:-0} == 1 ]]; then
     upgrade=$((release + 1))
-    sed -i "s/^PKG_RELEASE:=.*$/PKG_RELEASE:=$upgrade/" "package/$name/Makefile"
     make -C "package/$name" TOPDIR="$work" V=s clean
-    make -C "package/$name" TOPDIR="$work" V=s compile
+    make -C "package/$name" TOPDIR="$work" V=s PKG_RELEASE="$upgrade" compile
     mkdir -p "$out/upgrade"
     install -m 0644 "$packages/${artifact/-r$release/-r$upgrade}" "$out/upgrade/"
 fi

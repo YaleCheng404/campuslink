@@ -21,7 +21,7 @@ jobs:
       - name: Install validation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y busybox shellcheck
+          sudo apt-get install -y busybox
       - run: bash scripts/check.sh
 
   build:
@@ -43,7 +43,7 @@ jobs:
       - name: Install Linux build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential curl file gawk gettext git libncurses-dev libssl-dev python3 rsync unzip wget zstd
+          sudo apt-get install -y build-essential gawk gettext libncurses-dev
       - name: Build native packages from the pinned SDK
         env:
           BUILD_UPGRADE_FIXTURE: '1'
@@ -110,6 +110,7 @@ jobs:
         with:
           pattern: openwrt-?pk
           path: dist
+          merge-multiple: true
       - name: Publish both package formats in one release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -120,16 +121,13 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
           ipk="luci-app-campuslink_${version}-r${release}_all.ipk"
           apk="luci-app-campuslink-${version}-r${release}.apk"
-          assets=$(mktemp -d)
-          install -m 0644 "dist/openwrt-ipk/$ipk" "dist/openwrt-apk/$apk" "$assets/"
-          install -m 0644 docs/INSTALL.md "$assets/INSTALL.md"
-          (cd "$assets" && sha256sum "$ipk" "$apk" > SHA256SUMS)
+          (cd dist && sha256sum -- "$ipk" "$apk" > SHA256SUMS)
           if state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft); then
             test "$state" = true
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
               --title "CampusLink $GITHUB_REF_NAME" --notes-file docs/INSTALL.md
           fi
-          gh release upload "$GITHUB_REF_NAME" --clobber "$assets/$ipk" "$assets/$apk" \
-            "$assets/SHA256SUMS" "$assets/INSTALL.md"
+          gh release upload "$GITHUB_REF_NAME" --clobber "dist/$ipk" "dist/$apk" \
+            dist/SHA256SUMS docs/INSTALL.md
           gh release edit "$GITHUB_REF_NAME" --draft=false

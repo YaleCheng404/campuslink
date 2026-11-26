@@ -3,9 +3,8 @@
 
 case "$#:${1-}:${2-}" in
     1:list:) printf '%s\n' '{"status":{},"check":{},"authenticate":{},"logs":{}}' ;;
-    2:call:status) exec /usr/sbin/campuslink status ;;
+    2:call:status|2:call:logs) exec /usr/sbin/campuslink "$2" ;;
     2:call:check) exec /usr/sbin/campuslink request check ;;
     2:call:authenticate) exec /usr/sbin/campuslink request force ;;
-    2:call:logs) exec /usr/sbin/campuslink logs ;;
     *) exit 1 ;;
 esac

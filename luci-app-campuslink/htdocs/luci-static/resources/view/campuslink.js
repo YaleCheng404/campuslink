@@ -151,17 +151,18 @@ return view.extend({
             return readLogs().catch(() => null).then(updateLogs);
         }
 
-        function submit(action) {
+        async function submit(action) {
             submitting = true;
             checkButton.disabled = forceButton.disabled = true;
-            return action().then(function(result) {
-                feedback.textContent = actionLabels[result.result] || actionLabels.error;
-            }, function() {
+            try {
+                var result = await action();
+                feedback.textContent = actionLabels[result && result.result] || actionLabels.error;
+            } catch (err) {
                 feedback.textContent = '无法提交操作，请检查服务及当前会话权限。';
-            }).then(function() {
+            } finally {
                 submitting = false;
-                return refreshStatus();
-            });
+                await refreshStatus();
+            }
         }
 
         checkButton.addEventListener('click', () => submit(runCheck));
@@ -192,7 +193,7 @@ return view.extend({
                         E('dt', {}, '最近联网检查'), connection,
                         E('dt', {}, '最近认证'), lastAuth
                     ]),
-                    E('p', {}, '操作使用已经保存并应用的配置。'),
+                    E('p', {}, '检测和认证使用已应用的设置。'),
                     E('div', {}, [checkButton, ' ', forceButton, ' ', refreshButton]),
                     feedback,
                     logs

@@ -89,10 +89,7 @@ find_uplink() {
     [ -n "$dev" ] || return 1
 
     link=ssid_mismatch
-    ssid=
-    if command -v iw >/dev/null 2>&1; then
-        ssid=$(iw dev "$dev" link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p')
-    fi
+    ssid=$(iw dev "$dev" link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p')
     if [ -z "$ssid" ]; then
         ssid=$(iwinfo "$dev" info 2>/dev/null | sed -n 's/.*ESSID: "\(.*\)".*/\1/p')
     fi
@@ -105,13 +102,12 @@ wifi_curl() {
         --proto '=http,https' --connect-timeout 4 --max-time 12 "$@"
 }
 
-test_url() {
-    code=$(wifi_curl -s -o /dev/null -w '%{http_code}' --url "$1" 2>/dev/null) || return 1
-    [ "$code" = 204 ]
-}
-
 check_online() {
-    test_url "$probe_url" || test_url "$probe_fallback_url"
+    for url in "$probe_url" "$probe_fallback_url"; do
+        code=$(wifi_curl -s -o /dev/null -w '%{http_code}' --url "$url" 2>/dev/null) &&
+            [ "$code" = 204 ] && return 0
+    done
+    return 1
 }
 
 portal_login() {
@@ -156,13 +152,15 @@ run_check() {
         log '配置无效，请在 LuCI 中检查设置'
         return 1
     fi
-    if ! find_uplink; then
-        report_network "$link"
-        return 0
-    fi
-    if [ "$mode" = check ] && check_online; then
-        report_network online
-        return 0
+    if [ "$mode" = check ]; then
+        if ! find_uplink; then
+            report_network "$link"
+            return 0
+        fi
+        if check_online; then
+            report_network online
+            return 0
+        fi
     fi
 
     # Settings or the associated network can change during the probes.
@@ -196,7 +194,7 @@ run_check() {
     esac
 
     case "$result" in
-        1|ok) log 'Portal 已接受认证' ;;
+        1|ok) ;;
         *)
             report_auth rejected
             log 'Portal 未确认登录成功'
@@ -204,16 +202,17 @@ run_check() {
             ;;
     esac
     sleep 3
-    if find_uplink && check_online; then
-        report_network online
+    network=offline
+    if ! find_uplink; then
+        network=$link
+    elif check_online; then
+        network=online
+    fi
+    check_at=$(date +%s)
+    if [ "$network" = online ]; then
         report_auth succeeded
         log '校园网已连接'
         return 0
-    fi
-    if [ "$link" = matched ]; then
-        report_network offline
-    else
-        report_network "$link"
     fi
     report_auth accepted_offline
     log 'Portal 已接受认证，但网络检测失败'
