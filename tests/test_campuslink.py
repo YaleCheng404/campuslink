@@ -156,9 +156,13 @@ class CampusLinkTest(unittest.TestCase):
         self.assertEqual(json.loads(self.run_script("status"))["link"], "matched")
         self.assertEqual(list(self.runtime.glob("request.*")), [])
         login, = self.events("login")
-        self.assertIn(f"DDDDD={user}", login)
-        self.assertIn(f"upass={password}", login)
-        self.assertEqual([value for value in login if value.startswith("lang=")], ["lang=zh-cn", "lang=zh"])
+        self.assertEqual(login[:-2], [
+            "callback=dr1003", f"DDDDD={user}", f"upass={password}", "0MKKey=123456",
+            "R1=0", "R2=", "R3=0", "R6=0", "para=00", "v6ip=", "terminal_type=1",
+            "lang=zh-cn", "jsVersion=4.1",
+        ])
+        self.assertRegex(login[-2], r"^v=\d+$")
+        self.assertEqual(login[-1], "lang=zh")
         self.assertEqual(self.events("probe"), [MAIN_PROBE])
         logs = "\n".join(self.events("logger"))
         self.assertIn("校园网已连接", logs)

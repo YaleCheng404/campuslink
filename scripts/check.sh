@@ -11,7 +11,7 @@ shell_files=(
     "$root/etc/hotplug.d/iface/95-campuslink"
 )
 shellcheck -s sh "${shell_files[@]}"
-shellcheck -x scripts/{build-openwrt,openwrt-targets,smoke-openwrt,check}.sh
+shellcheck -x scripts/*.sh
 for file in "${shell_files[@]}"; do
     busybox ash -n "$file"
 done

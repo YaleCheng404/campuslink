@@ -54,16 +54,15 @@ elif command == "curl":
         assert url == "http://172.21.0.62/drcom/login"
         fields = []
         for i, arg in enumerate(args):
-            if arg != "--data-urlencode":
-                continue
-            field = args[i + 1]
-            if field.startswith(("DDDDD@", "upass@")):
-                key, filename = field.split("@", 1)
+            if arg == "--data":
+                fields.extend(args[i + 1].split("&"))
+            elif arg == "--data-urlencode":
+                key, filename = args[i + 1].split("@", 1)
+                assert key in ("DDDDD", "upass")
                 secret = Path(filename)
                 assert secret.stat().st_mode & 0o777 == 0o600
                 assert secret.parent.stat().st_mode & 0o777 == 0o700
-                field = f"{key}={secret.read_text()}"
-            fields.append(field)
+                fields.append(f"{key}={secret.read_text()}")
         record("login", fields)
         if settings.get("hold_login"):
             deadline = time.monotonic() + 8

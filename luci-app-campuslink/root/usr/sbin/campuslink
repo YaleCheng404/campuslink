@@ -117,21 +117,12 @@ portal_login() {
     printf '%s' "$username" >"$secret/username" &&
         printf '%s' "$password" >"$secret/password" || return 1
     wifi_curl -fs --get --max-filesize 65536 \
-        --data-urlencode 'callback=dr1003' \
+        --data 'callback=dr1003' \
         --data-urlencode "DDDDD@$secret/username" \
         --data-urlencode "upass@$secret/password" \
-        --data-urlencode '0MKKey=123456' \
-        --data-urlencode 'R1=0' \
-        --data-urlencode 'R2=' \
-        --data-urlencode 'R3=0' \
-        --data-urlencode 'R6=0' \
-        --data-urlencode 'para=00' \
-        --data-urlencode 'v6ip=' \
-        --data-urlencode 'terminal_type=1' \
-        --data-urlencode 'lang=zh-cn' \
-        --data-urlencode 'jsVersion=4.1' \
-        --data-urlencode "v=$(date +%s)$$" \
-        --data-urlencode 'lang=zh' \
+        --data '0MKKey=123456&R1=0&R2=&R3=0&R6=0&para=00&v6ip=' \
+        --data 'terminal_type=1&lang=zh-cn&jsVersion=4.1' \
+        --data "v=$(date +%s)$$&lang=zh" \
         --url "$login_url" 2>/dev/null
 }
 

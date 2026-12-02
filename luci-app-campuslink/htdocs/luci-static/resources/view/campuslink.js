@@ -7,9 +7,9 @@
 'require tools.widgets as widgets';
 
 var readStatus = rpc.declare({ object: 'campuslink', method: 'status', reject: true });
-var readLogs = rpc.declare({ object: 'campuslink', method: 'logs', reject: true });
-var runCheck = rpc.declare({ object: 'campuslink', method: 'check', reject: true });
-var runAuth = rpc.declare({ object: 'campuslink', method: 'authenticate', reject: true });
+var readLogs = rpc.declare({ object: 'campuslink', method: 'logs', expect: { text: '' }, reject: true });
+var runCheck = rpc.declare({ object: 'campuslink', method: 'check', expect: { result: '' }, reject: true });
+var runAuth = rpc.declare({ object: 'campuslink', method: 'authenticate', expect: { result: '' }, reject: true });
 
 var networkLabels = {
     unchecked: '未检测',
@@ -139,16 +139,13 @@ return view.extend({
                 !status || !status.enabled || !status.running || !!status.busy;
         }
 
-        function updateLogs(result) {
-            logs.textContent = result ? result.text || '暂无日志' : '无法读取日志';
-        }
-
         function refreshStatus() {
             return readStatus().catch(() => null).then(updateStatus);
         }
 
-        function refreshLogs() {
-            return readLogs().catch(() => null).then(updateLogs);
+        async function refreshLogs() {
+            var text = await readLogs().catch(() => null);
+            logs.textContent = text === null ? '无法读取日志' : text || '暂无日志';
         }
 
         async function submit(action) {
@@ -156,7 +153,7 @@ return view.extend({
             checkButton.disabled = forceButton.disabled = true;
             try {
                 var result = await action();
-                feedback.textContent = actionLabels[result && result.result] || actionLabels.error;
+                feedback.textContent = actionLabels[result] || actionLabels.error;
             } catch (err) {
                 feedback.textContent = '无法提交操作，请检查服务及当前会话权限。';
             } finally {

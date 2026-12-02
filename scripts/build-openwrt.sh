@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# != 3 ]]; then
-    echo "Usage: bash $0 <24.10.8|25.12.6> <SDK download cache> <output directory>" >&2
+    echo "Usage: bash $0 <OpenWrt SDK version> <SDK download cache> <output directory>" >&2
     exit 2
 fi
 
@@ -13,8 +13,8 @@ source "$repo/scripts/openwrt-targets.sh"
 openwrt_target "$1"
 : "${sdk:?No SDK configured for this version}"
 mkdir -p "$2" "$3"
-cache=$(cd -- "$2" && pwd)
-out=$(cd -- "$3" && pwd)
+cache=$(realpath -- "$2")
+out=$(realpath -- "$3")
 
 work=$(mktemp -d -t campuslink-sdk.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT

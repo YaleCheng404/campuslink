@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 # shellcheck disable=SC2034
-# Official x86/64 archives and SHA256 values pinned for build and smoke tests.
 openwrt_target() {
     base="https://downloads.openwrt.org/releases/$1/targets/x86/64"
     image="openwrt-$1-x86-64-generic-ext4-combined.img.gz"
