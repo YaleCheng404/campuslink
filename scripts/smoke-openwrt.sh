@@ -52,9 +52,10 @@ ssh_guest true
 ssh_guest "cat > /tmp/campuslink.$extension" < "$3"
 ssh_guest "cat > /tmp/campuslink-upgrade.$extension" < "$4"
 
-ssh_guest "sh -s -- $extension" <<'GUEST' | tee "$log/smoke.log"
+ssh_guest "sh -s -- $extension ${base%%/releases/*}" <<'GUEST' | tee "$log/smoke.log"
 set -eu
 pkg=$1
+mirror=$2
 
 ip route replace default via 192.168.1.2
 uci add_list 'dhcp.@dnsmasq[0].server=192.168.1.3'
@@ -62,6 +63,7 @@ uci commit dhcp
 /etc/init.d/dnsmasq restart
 
 if [ "$pkg" = ipk ]; then
+    sed -i "s|https://downloads\.openwrt\.org/|$mirror/|" /etc/opkg/distfeeds.conf
     opkg update
 else
     apk update
