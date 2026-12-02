@@ -16,6 +16,7 @@ openwrt_target() {
             image_sha=f8538784d0288b4133a99ac2a68443e4922ffde6343e80df56a5882364b9d499
             extension=apk ;;
         21.02.7)
+            base="https://archive.openwrt.org/releases/$1/targets/x86/64"
             image_sha=39f8e1f629cfe1db985809639c2cd1de88db119544144740d968d0b6784a9d6f
             extension=ipk ;;
         *) echo "Unsupported OpenWrt version: $1" >&2; return 1 ;;
